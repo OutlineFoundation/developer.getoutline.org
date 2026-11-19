@@ -51,6 +51,8 @@ ENGLISH_ONLY: set[str] = {
     "sdk/extend-configurl",
     "sdk/extend-smart-dialer",
     "vpn/getting-started/server-setup-ai-agent",
+    # Reworked guide; previous translations were removed pending re-export
+    "vpn/advanced/caddy",
 }
 
 # Existing translations that predate an English rewrite. Skip content comparisons
