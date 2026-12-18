@@ -29,7 +29,9 @@ proxy.
 ## Step 1: Building MobileProxy mobile libraries
 
 Use [gomobile](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile) to compile
-the Go code into libraries for Android and iOS.
+the Go code into libraries for Android and iOS. Install Go and the tools for
+your platform. Android builds require the Android SDK and NDK. iOS builds
+require Xcode on macOS.
 
 1.  Clone the Outline SDK repository:
 
@@ -45,42 +47,31 @@ the Go code into libraries for Android and iOS.
     go build -o "$(pwd)/out/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
     ```
 
-    #### Adding Psiphon Support
-
-    You can add support to use the [Psiphon](https://psiphon.ca/) network by
-    following these extra steps:
-
-    *   Contact the Psiphon team to obtain a config that gives you access to
-        their network. This may require a contract.
-    *   Add the received Psiphon config to the `fallback` section of your
-        `SmartDialer` config.
-    *   Build the Mobile Proxy using the `-tags psiphon` flag:
-
-        ```sh
-        go build -tags psiphon -o "$(pwd)/out/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
-        ```
-    *   Register Psiphon with the Smart dialer in your native code.
-
-    The `-tags psiphon` flag is required because the Psiphon codebase is
-    licensed under the GPL, which can impose license restrictions on your own
-    code. You may want to consider obtaining a special license from them.
-
-1.  Generate mobile libraries and add them to your project:
+1.  Generate the library for your platform. If you need a Psiphon fallback,
+    use the [build with Psiphon support](#adding-psiphon-support) instead.
 
 <Tabs groupId="platform">
 <TabItem value="android" label="Android">
 
 ```sh
-PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=android -androidapi=21 -o "$(pwd)/out/mobileproxy.aar" github.com/OutlineFoundation/outline-sdk/x/mobileproxy
+PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=android -androidapi=21 -o "$(pwd)/out/mobileproxy.aar" golang.getoutline.org/sdk/x/mobileproxy
 ```
 
-In Android Studio select **File > Import Project…** to import the generated `out/mobileproxy.aar` bundle. For more help see Go Mobile's [Building and deploying to Android](https://go.dev/wiki/Mobile#building-and-deploying-to-android-1).
+Copy `out/mobileproxy.aar` to `app/libs/` in your Android project. Then
+[add the AAR as a dependency](https://developer.android.com/studio/projects/android-library)
+of your app module using either method.
+
+- **Android Studio** — Open **File > Project Structure > Dependencies**,
+  select your app module and add a **JAR/AAR Dependency**. Select the AAR and
+  choose the `implementation` configuration.
+- **Gradle** — Add `implementation(files("libs/mobileproxy.aar"))` to the
+  `dependencies` block in `app/build.gradle.kts` and sync Gradle.
 
 </TabItem>
 <TabItem value="ios" label="iOS">
 
 ```sh
-PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=ios -iosversion=11.0 -o "$(pwd)/out/mobileproxy.xcframework" github.com/OutlineFoundation/outline-sdk/x/mobileproxy
+PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=ios -iosversion=11.0 -o "$(pwd)/out/mobileproxy.xcframework" golang.getoutline.org/sdk/x/mobileproxy
 ```
 
 Drag the `out/mobileproxy.xcframework` bundle to the Xcode project. For
@@ -90,14 +81,44 @@ iOS](https://go.dev/wiki/Mobile#building-and-deploying-to-ios-1).
 </TabItem>
 </Tabs>
 
+### Adding Psiphon support
+
+To use [Psiphon](https://psiphon.ca/) as a fallback, contact the Psiphon team
+at [sponsor@psiphon.ca](mailto:sponsor@psiphon.ca) for a configuration. This
+may require a contract. Psiphon is licensed under the GPL. Ask the team about
+licensing options for your app.
+
+Use the following `gomobile bind` command to include the `psiphon` build tag
+and package. Add the resulting library to your app as described above, then
+[configure and register the fallback](#optional-psiphon-fallback) in Step 2.
+
+<Tabs groupId="platform">
+<TabItem value="android" label="Android">
+
+```sh
+PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=android -androidapi=21 -tags=psiphon \
+  -o "$(pwd)/out/mobileproxy.aar" golang.getoutline.org/sdk/x/mobileproxy golang.getoutline.org/sdk/x/mobileproxy/psiphon
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS">
+
+```sh
+PATH="$(pwd)/out:$PATH" gomobile bind -ldflags='-s -w' -target=ios -iosversion=11.0 -tags=psiphon \
+  -o "$(pwd)/out/mobileproxy.xcframework" golang.getoutline.org/sdk/x/mobileproxy golang.getoutline.org/sdk/x/mobileproxy/psiphon
+```
+
+</TabItem>
+</Tabs>
+
 ## Step 2: Run the MobileProxy
 
-1. Initialize and start the `MobileProxy` local proxy within your app's runtime.
-You can use either a static transport configuration or the Smart Proxy for
-dynamic strategy selection.
+Choose a static transport if you already know which strategy to use. To have
+the app test several strategies on the user's network, use the Smart Proxy.
+In either case, keep the proxy running while your app uses it and
+[stop it](#stop-the-proxy) with `proxy.stop(2)` when the last request finishes.
 
--   **Static transport configuration**: Use the `RunProxy` function with a local
-    address and transport configuration.
+### Static transport
 
 <Tabs groupId="platform">
 <TabItem value="android" label="Android">
@@ -105,118 +126,9 @@ dynamic strategy selection.
 ```kotlin
 import mobileproxy.*
 
-val dialer = StreamDialer("split:3")
-
-// Use port zero to let the system pick an open port for you.
-val proxy = Mobileproxy.runProxy("localhost:0", dialer)
-// Configure your networking library using proxy.host() and proxy.port() or proxy.address().
-// ...
-// Stop running the proxy.
-proxy.stop()
-```
-
-</TabItem>
-<TabItem value="ios" label="iOS">
-
-```swift
-import Mobileproxy
-
-let dialer = MobileproxyStreamDialer("split:3")
-
-// Use port zero to let the system pick an open port for you.
-let proxy = MobileproxyRunProxy("localhost:0", dialer)
-// Configure your networking library using proxy.host() and proxy.port() or proxy.address().
-// ...
-// Stop running the proxy.
-proxy.stop()
-```
-
-</TabItem>
-</Tabs>
-
--   **Smart Proxy**: The Smart Proxy dynamically selects DNS and TLS strategies
-    based on specified test domains. You need to specify the configuration
-    strategy in YAML format
-    ([example](https://github.com/OutlineFoundation/outline-sdk/blob/master/x/examples/smart-proxy/config.yaml)).
-
-<Tabs groupId="platform">
-<TabItem value="android" label="Android">
-
-```kotlin
-val testDomains = Mobileproxy.newListFromLines("www.youtube.com\ni.ytimg.com")
-val strategiesConfig = "..."  // Config YAML.
-val dialer = Mobileproxy.newSmartStreamDialer(testDomains, strategiesConfig, Mobileproxy.newStderrLogWriter())
-
-// Use port zero to let the system pick an open port for you.
-val proxy = Mobileproxy.runProxy("localhost:0", dialer)
-// Configure your networking library using proxy.host() and proxy.port() or proxy.address().
-// ...
-// Stop running the proxy.
-proxy.stop()
-```
-
-</TabItem>
-<TabItem value="ios" label="iOS">
-
-```swift
-import Mobileproxy
-
-var dialerError: NSError?
-let testDomains = MobileproxyNewListFromLines("www.youtube.com\ni.ytimg.com")
-let strategiesConfig = "..."  // Config YAML.
-let dialer = MobileproxyNewSmartStreamDialer(
-    testDomains,
-    strategiesConfig,
-    MobileproxyNewStderrLogWriter(),
-    &dialerError
-)
-
-var proxyError: NSError?
-// Use port zero to let the system pick an open port for you.
-MobileproxyRunProxy("localhost:0", dialer, &proxyError)
-// Configure your networking library using proxy.host() and proxy.port() or proxy.address().
-// ...
-// Stop running the proxy.
-proxy.stop()
-```
-
-</TabItem>
-</Tabs>
-
-1. Then, if you are using psiphon, register Psiphon with your Smart Dialer options in your native code.
-
-<Tabs groupId="platform">
-<TabItem value="android" label="Android">
-
-```kotlin
-import mobileproxy.Mobileproxy
-import psiphon.Psiphon
-
-// ...
-
-val testDomains = Mobileproxy.newListFromLines("www.google.com\ni.ytimg.com")
-// You can get a Psiphon config from the Psiphon team at sponsor@psiphon.ca.
-val psiphonConfig = "<YOUR_PSIPHON_CONFIG_JSON_HERE>"
-val config = """
-dns:
-  - {system: {}}
-tls:
-  - ""
-fallback:
-  - {"psiphon": \(psiphonConfig)}
-"""
-
-val options = Mobileproxy.newSmartDialerOptions(testDomains, config)
-
-// Register Psiphon
-Psiphon.registerConfig(options, "psiphon")
-
-try {
-    // Create the dialer
-    val dialer = options.newStreamDialer()
-    // ... use the dialer
-} catch (e: Exception) {
-    // Handle error
+fun startProxy(): Proxy {
+    val dialer = StreamDialer("tlsfrag:5")
+    return Mobileproxy.runProxy("localhost:0", dialer)
 }
 ```
 
@@ -225,33 +137,172 @@ try {
 
 ```swift
 import Mobileproxy
-import Psiphon
 
-// ...
+func startProxy() throws -> MobileproxyProxy? {
+    var error: NSError?
+    let dialer = MobileproxyNewStreamDialerFromConfig("tlsfrag:5", &error)
+    if let error { throw error }
+    let proxy = MobileproxyRunProxy("localhost:0", dialer, &error)
+    if let error { throw error }
+    return proxy
+}
+```
 
-let testDomains = MobileproxyNewListFromLines("www.google.com\ni.ytimg.com")
-// You can get a Psiphon config from the Psiphon team at sponsor@psiphon.ca.
-let psiphonConfig = "<YOUR_PSIPHON_CONFIG_JSON_HERE>"
-let config = """
-dns:
-  - {system: {}}
-tls:
-  - ""
-fallback:
-  - {"psiphon": \(psiphonConfig)}
-"""
+</TabItem>
+</Tabs>
 
-let options = MobileproxyNewSmartDialerOptions(testDomains, config)
+### Smart Proxy
 
-// Register Psiphon
-PsiphonRegisterConfig(options, "psiphon")
+Suppose your app can reach its API, but images stop loading partway through.
+Give the Smart Dialer a URL for an image on your CDN and the bare domain of
+your API. The dialer reads up to 32,768 bytes of the image and sends
+`HEAD /` to the API. Any HTTP status passes the API check. A strategy has to
+pass both tests.
 
-do {
-    // Create the dialer
+To detect connections that stall after 16 KB, **choose a URL that serves more
+than 16 KB** without a redirect or authentication. A short response or a
+redirect can pass before the connection stalls. Pick a stable resource that's
+safe to fetch repeatedly. Each TLS or fallback strategy tests the entries in
+parallel, so putting the bare domain first won't save a download.
+
+Pass one entry per line, with no blank lines or trailing newline. The list
+is separate from the [strategy YAML](/sdk/reference/smart-dialer-config).
+Existing lists of bare domains still work. If you're upgrading an app, rebuild
+the library in Step 1 before passing full URLs.
+
+Replace **both** example hosts and the image path with your own. The Smart
+Dialer tries the system resolver and DNS over HTTPS at `9.9.9.9`. With the
+first resolver that works, it tries a direct connection and TLS fragmentation
+(`tlsfrag:5`). Call `startSmartProxy` off the main thread and handle errors
+if no strategy works or the proxy can't start.
+
+<Tabs groupId="platform">
+<TabItem value="android" label="Android">
+
+```kotlin
+import mobileproxy.Mobileproxy
+
+fun startSmartProxy(): mobileproxy.Proxy {
+    val testURLs = Mobileproxy.newListFromLines(
+        "https://cdn.example.org/images/cover.jpg\napi.example.org"
+    )
+    val config = """
+        dns: [{system: {}}, {https: {name: 9.9.9.9}}]
+        tls: ["", "tlsfrag:5"]
+    """.trimIndent()
+    val options = Mobileproxy.newSmartDialerOptions(testURLs, config)
+    val dialer = options.newStreamDialer()
+    return Mobileproxy.runProxy("localhost:0", dialer)
+}
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS">
+
+```swift
+import Mobileproxy
+
+func startSmartProxy() throws -> MobileproxyProxy? {
+    let testURLs = MobileproxyNewListFromLines(
+        "https://cdn.example.org/images/cover.jpg\napi.example.org"
+    )
+    let config = """
+        dns: [{system: {}}, {https: {name: 9.9.9.9}}]
+        tls: ["", "tlsfrag:5"]
+        """
+    guard let options = MobileproxyNewSmartDialerOptions(testURLs, config) else { return nil }
     let dialer = try options.newStreamDialer()
-    // ... use the dialer
-} catch {
-    // Handle error
+    var error: NSError?
+    let proxy = MobileproxyRunProxy("localhost:0", dialer, &error)
+    if let error { throw error }
+    return proxy
+}
+```
+
+</TabItem>
+</Tabs>
+
+For the exact HTTP checks and a command to verify the size of your resource,
+see [Choosing test URLs](/sdk/reference/smart-dialer-config#choosing-test-urls).
+
+#### Optional Psiphon fallback
+
+If you [built the library with Psiphon support](#adding-psiphon-support),
+add a `psiphonConfig: String` parameter to `startSmartProxy`. Pass the
+[configuration you received](/sdk/reference/smart-dialer-config#psiphon-config-example)
+as a single-line JSON object so it fits directly under `fallback` in the YAML.
+For example, `jq -c . psiphon.json` compacts a formatted file. Insert the
+object without adding quotes around it.
+
+Keep `testURLs` and replace the lines from `config` through `dialer` in
+`startSmartProxy` with the following code. Register the parser under the same
+name you used in the YAML before creating the dialer.
+
+<Tabs groupId="platform">
+<TabItem value="android" label="Android">
+
+```kotlin
+val config = """
+    dns: [{system: {}}, {https: {name: 9.9.9.9}}]
+    tls: ["", "tlsfrag:5"]
+    fallback:
+      - psiphon: $psiphonConfig
+""".trimIndent()
+val options = Mobileproxy.newSmartDialerOptions(testURLs, config)
+psiphon.Psiphon.registerFallbackParser(options, "psiphon")
+val dialer = options.newStreamDialer()
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS">
+
+```swift
+let config = """
+    dns: [{system: {}}, {https: {name: 9.9.9.9}}]
+    tls: ["", "tlsfrag:5"]
+    fallback:
+      - psiphon: \(psiphonConfig)
+    """
+guard let options = MobileproxyNewSmartDialerOptions(testURLs, config) else { return nil }
+PsiphonRegisterFallbackParser(options, "psiphon")
+let dialer = try options.newStreamDialer()
+```
+
+</TabItem>
+</Tabs>
+
+### Stop the proxy
+
+Stop the proxy once your clients have finished using it. The argument to
+`stop` is the number of seconds to allow for shutdown. For requests that
+finish within one function, use `finally` or `defer` so the proxy also stops
+if a request fails. For an app-wide proxy, call `proxy.stop(2)` when you
+shut down the clients that share it.
+
+These examples use the Smart Proxy. For a static transport, call
+`startProxy()`. If you added the Psiphon parameter, call
+`startSmartProxy(configJSON)` in Kotlin or
+`try startSmartProxy(psiphonConfig: configJSON)` in Swift.
+
+<Tabs groupId="platform">
+<TabItem value="android" label="Android">
+
+```kotlin
+val proxy = startSmartProxy()
+try {
+    // Configure your clients as in Step 3 and wait for the requests to finish.
+} finally {
+    proxy.stop(2)
+}
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS">
+
+```swift
+if let proxy = try startSmartProxy() {
+    defer { proxy.stop(2) }
+    // Configure your clients as in Step 3 and wait for the requests to finish.
 }
 ```
 
@@ -260,7 +311,9 @@ do {
 
 ## Step 3: Configure HTTP clients and networking libraries
 
-Configure your networking libraries to use the local proxy address and port.
+Keep the proxy returned in Step 2 while your app uses it. Port zero lets the
+system choose an available port. Pass the proxy's address and port to each
+networking library your app uses, including your image loader.
 
 <Tabs groupId="http-client">
 <TabItem value="dart" label="Dart/Flutter HttpClient">
@@ -282,60 +335,93 @@ Set the proxy with
 [`OkHttpClient.Builder.proxy`](https://square.github.io/okhttp/5.x/okhttp/okhttp3/-ok-http-client/-builder/proxy.html).
 
 ```kotlin
-val proxyConfig = Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.host(), proxy.port()))
+import java.net.InetSocketAddress
+import okhttp3.OkHttpClient
+
+// Use the running proxy from Step 2.
+val address = InetSocketAddress(proxy.host(), proxy.port().toInt())
+val proxyConfig = java.net.Proxy(java.net.Proxy.Type.HTTP, address)
 val client = OkHttpClient.Builder().proxy(proxyConfig).build()
 ```
 
 </TabItem>
 <TabItem value="jvm" label="JVM (Java, Kotlin)">
 
-Configure the proxy to use with [system
-properties](https://docs.oracle.com/javase/8/docs/technotes/guides/net/proxies.html):
+Set the JVM [system properties](https://docs.oracle.com/javase/8/docs/technotes/guides/net/proxies.html)
+with the proxy host and port. The Java binding returns a primitive `long` for
+the port, so Kotlin can convert it directly to a string. These settings affect
+the whole JVM. Restore their previous values before stopping the proxy.
 
 ```kotlin
 System.setProperty("http.proxyHost", proxy.host())
-System.setProperty("http.proxyPort", String.valueOf(proxy.port()))
+System.setProperty("http.proxyPort", proxy.port().toString())
 System.setProperty("https.proxyHost", proxy.host())
-System.setProperty("https.proxyPort", String.valueOf(proxy.port()))
+System.setProperty("https.proxyPort", proxy.port().toString())
 ```
 
 </TabItem>
 <TabItem value="android-webview" label="Android Web View">
 
-Apply a proxy configuration to all the web views in your application with
-the
-[`androidx.webview`](https://developer.android.com/reference/androidx/webkit/ProxyController)
-library:
+Use [`ProxyController`](https://developer.android.com/reference/androidx/webkit/ProxyController)
+to configure all WebViews in your app. Wait for the callback before loading
+the page. Here `webView` is your WebView and `url` is the page to load.
 
-```java
-ProxyController.getInstance()
-    .setProxyOverride(
-        ProxyConfig.Builder()
-            .addProxyRule(this.proxy!!.address())
-            .build(),
-        {}, // execution context for the following callback - do anything needed here once the proxy is applied, like refreshing web views
-        {} // callback to be called once the ProxyConfig is applied
-    )
+```kotlin
+import androidx.core.content.ContextCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+
+if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+    val controller = ProxyController.getInstance()
+    val executor = ContextCompat.getMainExecutor(webView.context)
+    val config = ProxyConfig.Builder().addProxyRule(proxy.address()).build()
+    controller.setProxyOverride(config, executor) {
+        webView.loadUrl(url)
+    }
+}
 ```
+
+The override stays active after the callback. Once all WebViews have finished
+using the proxy, call `clearProxyOverride` and wait for its completion callback
+before stopping the proxy.
 
 </TabItem>
 <TabItem value="ios-webview" label="iOS Web View">
 
-As of iOS 17, you can add a proxy configuration to a `WKWebView` using its
-[`WKWebsiteDataStore`
-property](https://developer.apple.com/documentation/webkit/wkwebviewconfiguration):
+On iOS 17 or later, set the proxy on the web view's
+[website data store](https://developer.apple.com/documentation/webkit/wkwebviewconfiguration).
+Pass the running proxy from Step 2 to this function on the main thread.
 
 ```swift
-let configuration = WKWebViewConfiguration()
-let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(proxyHost), port: NWEndpoint.Port(proxyPort)!)
-let proxyConfig = ProxyConfiguration.init(httpCONNECTProxy: endpoint)
-let websiteDataStore = WKWebsiteDataStore.default()
-websiteDataStore.proxyConfigurations = [proxyConfig]
-let webview = WKWebView(configuration: configuration)
+import Mobileproxy
+import Network
+import WebKit
+
+@MainActor
+func makeWebView(proxy: MobileproxyProxy) -> WKWebView {
+    let host = NWEndpoint.Host(proxy.host())
+    let port = NWEndpoint.Port(rawValue: UInt16(proxy.port()))!
+    let endpoint = NWEndpoint.hostPort(host: host, port: port)
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
+    return WKWebView(frame: .zero, configuration: configuration)
+}
 ```
 
 </TabItem>
 </Tabs>
+
+### Verify that your app uses the proxy
+
+1. Disable caching and load the full image through your app. Make an API
+   request, too. The Smart Dialer only checks the first part of a large image.
+2. Stop the proxy with `proxy.stop(2)`, which allows two seconds for shutdown.
+   Repeat the requests with a fresh client configured to use the stopped
+   proxy's address. If they still succeed, check for cached responses or
+   connections that bypass the proxy.
+3. Restart the proxy and configure the client with its new address. Check
+   that both requests succeed again.
 
 ## Advanced: Generate a custom mobile library
 
