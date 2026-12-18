@@ -63,8 +63,7 @@ dns:
       name: 9.9.9.9
 tls:
   - ""
-  - split:2
-  - tlsfrag:1
+  - tlsfrag:5
 
 fallback:
   - ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTprSzdEdHQ0MkJLOE9hRjBKYjdpWGFK@1.2.3.4:9999/?outline=1
@@ -124,7 +123,7 @@ tcp:
 
 *   The `tls` field specifies a list of TLS transports to test.
 *   Each TLS transport is a string that specifies the transport to use.
-*   For example, `override:host=cloudflare.net|tlsfrag:1` specifies a transport
+*   For example, `override:host=cloudflare.net|tlsfrag:5` specifies a transport
     that uses domain fronting with Cloudflare and TLS fragmentation. See the
     [config documentation](https://pkg.go.dev/golang.getoutline.org/sdk/x/configurl#hdr-Config_Format)
     for details.
@@ -156,6 +155,10 @@ fallback:
 ```
 
 #### Psiphon config example
+
+For Android and iOS, see [Adding Psiphon support](/sdk/mobile-app-integration#adding-psiphon-support)
+for the build commands and [Optional Psiphon fallback](/sdk/mobile-app-integration#optional-psiphon-fallback)
+for the Kotlin and Swift examples.
 
 To use the [Psiphon](https://psiphon.ca/) network, you will need to:
 
@@ -195,9 +198,13 @@ func newSmartDialer(ctx context.Context) (transport.StreamDialer, error) {
 	configBytes := []byte(`
 dns:
   - system: {}
+  - https:
+      name: 8.8.8.8
+  - https:
+      name: 9.9.9.9
 tls:
   - ""
-  - split:2
+  - tlsfrag:5
 `)
 
 	finder, err := smart.NewFinderConfig().
