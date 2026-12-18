@@ -6,8 +6,8 @@ sidebar_label: "Smart Dialer Extensions"
 # Extending the Smart Dialer
 
 The [Smart Dialer](/sdk/reference/smart-dialer-config) tests the strategies
-listed in a YAML config and picks one that reaches your test domains. You can
-make your own components available to it in two ways:
+listed in a YAML config and picks one that works for all your test URLs.
+You can register two kinds of components.
 
 - **Config URL types** are the `configurl` configuration types, such as
   `delay` and `timeout` from [Adding Custom Components](/sdk/extend-configurl).
@@ -35,10 +35,10 @@ internet access to reach a test domain.
 ## How the Smart Dialer uses your registrations
 
 The Smart Dialer searches in phases. It races the `dns` entries and keeps the
-first resolver that resolves every test domain. It then races the `tls`
-entries, which are config URLs, on top of that resolver. Only if no DNS
-resolver works, or no TLS entry works on the selected resolver, does it race
-the `fallback` entries, which are complete dialers such as proxies.
+first resolver that resolves every test hostname. It then races the `tls`
+entries, which are config URLs, on top of that resolver. If no resolver works
+or the connection tests fail for every TLS strategy, it races the `fallback`
+entries, which are complete dialers such as proxies.
 
 Apps usually run the Smart Dialer through the SDK's
 [`mobileproxy`](https://pkg.go.dev/golang.getoutline.org/sdk/x/mobileproxy)
@@ -66,8 +66,8 @@ use the selected resolver without it. A selected fallback applies to every
 port.
 
 A **fallback parser** is a [`smart.FallbackParser`][fallback-parser]. Each
-fallback entry is a YAML object with exactly one key, the fallback type. The
-parser receives the value under that key as a [`smart.YAMLNode`][yaml-node]:
+entry handled by a fallback parser is a YAML object with one key, the fallback
+type. The parser receives the value under that key as a [`smart.YAMLNode`][yaml-node]:
 `map[string]any` for an object, `[]any` for a list, or a `string`, `bool`, Go
 number, or `nil`. It returns a stream dialer and a short **signature** that
 identifies the entry in the Smart Dialer's logs. A fallback parser has no
@@ -244,7 +244,10 @@ functions instead; see
 ## Step 4: Run the Smart Dialer
 
 Create `smartdialer/main.go`. It uses the same `mobileproxy` API that the
-mobile app will use:
+mobile app will use. This program takes a bare domain because it also uses
+that name to open a TCP connection after the search. To test a download in
+your app, pass a full HTTPS URL in `testURLs` and keep using a host and port
+for `DialStream`.
 
 ```go title="smartdialer/main.go"
 package main
@@ -270,8 +273,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	testDomains := mobileproxy.NewListFromLines(*domain)
-	opts := mobileproxy.NewSmartDialerOptions(testDomains, string(config))
+	testURLs := mobileproxy.NewListFromLines(*domain)
+	opts := mobileproxy.NewSmartDialerOptions(testURLs, string(config))
 	opts.SetLogWriter(mobileproxy.NewStderrLogWriter())
 
 	// highlight-start
@@ -393,7 +396,7 @@ go build -o "$(pwd)/out/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/c
 
 Then generate the library for your platform. These commands replace the
 `gomobile bind` step in
-[Add Outline SDK to your mobile app](/sdk/mobile-app-integration#step-1-building-mobileproxy-mobile-libraries).
+[Add Outline SDK to your mobile app](/sdk/mobile-app-integration).
 Building for Android requires the Android SDK and NDK (`ANDROID_HOME` and
 `ANDROID_NDK_HOME`); building for iOS requires Xcode on macOS:
 
@@ -417,9 +420,9 @@ import mobilecomponents.Mobilecomponents
 import mobileproxy.Mobileproxy
 
 // Run on a background thread, for example with Dispatchers.IO.
-val testDomains = Mobileproxy.newListFromLines("www.google.com")
+val testURLs = Mobileproxy.newListFromLines("www.google.com")
 val config = "..." // Smart Dialer YAML, such as fallback.yaml.
-val options = Mobileproxy.newSmartDialerOptions(testDomains, config)
+val options = Mobileproxy.newSmartDialerOptions(testURLs, config)
 Mobilecomponents.registerDelay(options, "delay")
 Mobilecomponents.registerTimeout(options, "timeout")
 Mobilecomponents.registerPacedFallback(options, "paced")
@@ -439,9 +442,9 @@ import Mobileproxy
 
 // Run in a background task.
 func startSmartProxy() throws -> MobileproxyProxy? {
-    let testDomains = MobileproxyNewListFromLines("www.google.com")
+    let testURLs = MobileproxyNewListFromLines("www.google.com")
     let config = "..." // Smart Dialer YAML, such as fallback.yaml.
-    guard let options = MobileproxyNewSmartDialerOptions(testDomains, config) else { return nil }
+    guard let options = MobileproxyNewSmartDialerOptions(testURLs, config) else { return nil }
     MobilecomponentsRegisterDelay(options, "delay")
     MobilecomponentsRegisterTimeout(options, "timeout")
     MobilecomponentsRegisterPacedFallback(options, "paced")
@@ -495,7 +498,7 @@ pass it to the finder config, and register fallback parsers that capture the
 same registry:
 
 ```go
-func newSmartDialer(ctx context.Context, testDomains []string, config []byte) (transport.StreamDialer, error) {
+func newSmartDialer(ctx context.Context, testURLs []string, config []byte) (transport.StreamDialer, error) {
 	registry := configurl.NewDefaultRegistry()
 	components.RegisterDelay(registry, "delay")
 	components.RegisterTimeout(registry, "timeout")
@@ -506,7 +509,7 @@ func newSmartDialer(ctx context.Context, testDomains []string, config []byte) (t
 	if err != nil {
 		return nil, err
 	}
-	return finder.NewDialer(ctx, testDomains, config)
+	return finder.NewDialer(ctx, testURLs, config)
 }
 ```
 

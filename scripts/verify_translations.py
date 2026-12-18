@@ -60,16 +60,14 @@ ENGLISH_ONLY: set[str] = {
 OUTDATED_TRANSLATIONS: dict[str, set[str]] = {
     "sdk/command-line-debugging": set(LOCALES),
     "sdk/concepts": set(LOCALES),
+    "sdk/mobile-app-integration": set(LOCALES),
+    "sdk/reference/smart-dialer-config": set(LOCALES),
 }
 
 # Known code block count differences: English MD has blocks added after
 # translation export. The converter uses h2-section matching to select
 # the correct subset. Format: doc_path -> (english_count, translated_count)
 KNOWN_CODE_BLOCK_DIFFS = {
-    # 2 Psiphon config code blocks added to MD after translation export
-    "sdk/mobile-app-integration": (16, 14),
-    # 1 RegisterErrorConfig example added to MD after translation export
-    "sdk/reference/smart-dialer-config": (10, 9),
     # 9 code blocks added to MD after translation export (expanded reference)
     "vpn/reference/access-key-config": (17, 8),
     # 2 code blocks added to MD after translation export (ssconf:// key section)
@@ -101,8 +99,6 @@ KNOWN_ENGLISH_ONLY_LINKS: dict[str, set[int]] = {
     "vpn/advanced/caddy": {3},
     # 1 anchor link added to MD after translation export (ssconf:// key section)
     "vpn/management/dynamic-access-keys": {10},
-    # 1 link to extend-smart-dialer added to MD after translation export
-    "sdk/reference/smart-dialer-config": {3},
 }
 
 # Known link order swaps: some translators reordered text, causing link

@@ -5,9 +5,50 @@ sidebar_label: "Smart Dialer Config"
 
 # Smart Dialer Config
 
-The **Smart Dialer** searches for a strategy that unblocks DNS and TLS for a
-given list of test domains. It takes a config describing multiple strategies to
-pick from.
+The **Smart Dialer** looks for a connection strategy that works for your app.
+Pass it the URLs to test and a YAML config listing the strategies to try.
+For Kotlin and Swift examples, see [Smart Proxy](/sdk/mobile-app-integration#smart-proxy).
+
+## Choosing test URLs
+
+Test the hosts your app depends on. You can mix bare domains and HTTPS URLs
+in the same list. The DNS tests use just the hostnames. Each TLS or fallback
+strategy must pass every entry, so omit hosts your app can do without.
+
+| Entry | What the TLS or fallback strategy must do |
+| --- | --- |
+| `api.example.org` | Send `HEAD /` over HTTPS and receive a response. Any HTTP status passes. |
+| `https://cdn.example.org/images/cover.jpg?v=1` | Send `GET /images/cover.jpg?v=1`, receive a 2xx or 3xx response and read the body as described below. |
+
+Use a DNS name on port 443. You can omit `:443`. Leave out credentials and
+fragments. Even a URL such as `https://api.example.org/` triggers a `GET`.
+
+The dialer requests an uncompressed response and reads until the body ends
+or it has read 32,768 bytes, whichever comes first. A read error or timeout
+fails the test. A shorter, complete response passes. The dialer doesn't follow
+redirects, so a redirect with an empty body can pass without downloading the
+resource at the destination.
+
+For example, [Cloudflare reported](https://blog.cloudflare.com/russian-internet-users-are-unable-to-access-the-open-internet/)
+that some connections in Russia stalled after the first 16 KB. To detect this
+behavior, choose a URL that serves **more than 16 KB** directly. On a working
+network, try this command with an image from this site, then with your own
+URL. It shows the status and body size in bytes without following redirects.
+
+```sh
+curl -sS -H 'Accept-Encoding: identity' -o /dev/null -w '%{http_code} %{size_download}\n' \
+  'https://developer.getoutline.org/images/mobileproxy-before.png'
+```
+
+For example, `200 28592` means the server returned 28,592 bytes. For your app,
+look for a `200` response with more than 16,000 bytes from a host it uses.
+If you see a redirect, test the destination URL directly.
+
+Keep the list short. Each TLS or fallback strategy tests the entries in
+parallel, so putting a bare domain first won't delay the other requests.
+If you omit `tls` from the YAML, the dialer only checks DNS for bare domains.
+It still fetches explicit URLs using the selected resolver before deciding
+whether to try a fallback.
 
 ## YAML config for the Smart Dialer
 
@@ -141,50 +182,39 @@ restrictions on your own code. You may want to consider obtaining a special
 license from them.
 :::
 
-### How to Use the Smart Dialer
+## How to Use the Smart Dialer
 
 To use the Smart Dialer, create a `Finder` with `smart.NewFinderConfig().New()`
-and call the `NewDialer` method, passing in the list of test domains and the
-YAML config. The `NewDialer` method will return a `transport.StreamDialer` that
-can be used to create connections using the found strategy. For example:
+and call `NewDialer` with the test URLs and the YAML config. Replace the
+example URL and domain with your own. The returned `transport.StreamDialer`
+uses the selected strategy for new connections.
 
 ```go
-finder, err := smart.NewFinderConfig().
-    SetTestTimeout(5 * time.Second).
-    SetLogWriter(os.Stdout).
-    New()
-if err != nil {
-    // Handle an invalid config.
-}
-
-configBytes := []byte(`
+func newSmartDialer(ctx context.Context) (transport.StreamDialer, error) {
+	testURLs := []string{"https://cdn.example.org/images/cover.jpg?v=1", "api.example.org"}
+	configBytes := []byte(`
 dns:
   - system: {}
-  - https:
-      name: 8.8.8.8
-  - https:
-      name: 9.9.9.9
 tls:
   - ""
   - split:2
-  - tlsfrag:1
-fallback:
-  - ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTprSzdEdHQ0MkJLOE9hRjBKYjdpWGFK@1.2.3.4:9999/?outline=1
 `)
 
-dialer, err := finder.NewDialer(
-  context.Background(),
-  []string{"www.google.com"},
-  configBytes
-)
-if err != nil {
-    // Handle error.
+	finder, err := smart.NewFinderConfig().
+		SetTestTimeout(5 * time.Second).
+		SetLogWriter(os.Stdout).
+		New()
+	if err != nil {
+		return nil, err
+	}
+	return finder.NewDialer(ctx, testURLs, configBytes)
 }
-
-// Use dialer to create connections.
 ```
 
-This is a basic example and may need to be adapted for your specific use case.
+The SDK's [smart-proxy example](https://github.com/OutlineFoundation/outline-sdk/tree/main/x/examples/smart-proxy)
+takes one `--test-urls` flag per entry. Repeat the flag to test multiple URLs
+or bare domains. The deprecated `--domain` flag still accepts bare domains.
+Using both flags is an error.
 
 ## Add a new fallback strategy
 
@@ -217,10 +247,10 @@ func RegisterErrorConfig(opt *mobileproxy.SmartDialerOptions, name string) {
 }
 
 func main() {
-	// ...
-  opts := mobileproxy.NewSmartDialerOptions(mobileproxy.NewListFromLines(*testDomainsFlag), *configFlag)
+	testURLs := mobileproxy.NewListFromLines("https://cdn.example.org/images/cover.jpg\napi.example.org")
+	opts := mobileproxy.NewSmartDialerOptions(testURLs, `fallback: [{error: "my error message"}]`)
 	opts.SetLogWriter(mobileproxy.NewStderrLogWriter())
 	RegisterErrorConfig(opts, "error")
-  //...
+	// ...
 }
 ```
